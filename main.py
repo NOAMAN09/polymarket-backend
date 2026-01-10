@@ -32,3 +32,6 @@ app.include_router(notifications.router, prefix=f"{settings.API_V1_STR}/notifica
 @app.get("/")
 def read_root():
     return {"message": "Welcome to Prediction App Backend"}
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=9455)
