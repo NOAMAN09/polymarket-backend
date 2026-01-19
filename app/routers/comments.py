@@ -1,13 +1,13 @@
 
 from fastapi import APIRouter, Depends, HTTPException
 from app.database import get_db
-from app.models.schemas import Comment, CommentCreate, ResponseSuccess, ResponseError
-from app.routers.auth import get_current_user, User
+from app.models.schemas import Comment, CommentCreate, ResponseSuccess, ResponseError, User as UserSchema
+from app.routers.auth import get_current_user
 
 router = APIRouter()
 
 @router.post("/", response_model=ResponseSuccess)
-def post_comment(comment: CommentCreate, current_user: User = Depends(get_current_user)):
+def post_comment(comment: CommentCreate, current_user: UserSchema = Depends(get_current_user)):
     with get_db() as conn:
         conn.execute(
             """INSERT INTO comments (market_id, user_id, message, parent_id)
@@ -47,7 +47,7 @@ def get_comments(market_id: int):
         return ResponseSuccess(data={"items": roots})
 
 @router.delete("/{id}", response_model=ResponseSuccess)
-def delete_comment(id: int, current_user: User = Depends(get_current_user)):
+def delete_comment(id: int, current_user: UserSchema = Depends(get_current_user)):
     with get_db() as conn:
         conn.execute("DELETE FROM comments WHERE id = ? AND user_id = ?", [id, current_user.id])
         return ResponseSuccess(data={"message": "Comment deleted"})

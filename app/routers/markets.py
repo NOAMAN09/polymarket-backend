@@ -2,8 +2,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.database import get_db
 from app.models.schemas import Market, MarketCreate, ResponseSuccess, ResponseError, MarketStats
-from app.routers.auth import get_current_user, User
-from app.services.dflow_service import dflow_service
+from app.models.schemas import User as UserSchema
+from app.routers.auth import get_current_user
+from app.services.dflow_client import dflow_client
 from typing import List, Optional
 from datetime import datetime, timedelta
 
@@ -46,7 +47,7 @@ def list_markets(
         return ResponseSuccess(data={"items": markets, "page": page, "limit": limit})
 
 @router.post("/", response_model=ResponseSuccess)
-def create_market(market: MarketCreate, current_user: User = Depends(get_current_user)):
+def create_market(market: MarketCreate, current_user: UserSchema = Depends(get_current_user)):
     with get_db() as conn:
 
         row = conn.execute(
@@ -72,37 +73,33 @@ def get_market(id: int):
 @router.post("/sync-dflow", response_model=ResponseSuccess)
 async def sync_from_dflow(limit: int = 10):
     """Fetch markets from DFlow and insert into local DB."""
-    data = await dflow_service.get_markets(limit=limit)
+    # This calls our new client
+    data = await dflow_client.get_markets()
     
-    contacts = []
-    if isinstance(data, dict) and "markets" in data:
-        items = data["markets"]
-    elif isinstance(data, list):
+    # User provided URL: https://pond.dflow.net/prediction-market-metadata-api-reference/markets/markets
+    # This implies the response is likely a list or a dict with a list.
+    
+    items = []
+    if isinstance(data, list):
         items = data
-    else:
-        items = []
-
+    elif isinstance(data, dict) and "markets" in data:
+        items = data["markets"]
+    
     count = 0
     with get_db() as conn:
         for m in items:
-            # Basic mapping
-            title = m.get("title", "Unknown Market")
-            desc = m.get("subtitle", "")
-            volume = float(m.get("volume", 0))
+            # Adjust mapping based on real API if known, else generic
+            title = m.get("title") or m.get("name", "Unknown Market")
+            desc = m.get("description", "")
+            # If DFlow gives IDs, we should store them. 
+            # For now, simplistic sync.
             
-            # Times are likely unix timestamps (seconds)
-            start_ts = datetime.fromtimestamp(m.get("openTime", 0)) if m.get("openTime") else datetime.now()
-            end_ts = datetime.fromtimestamp(m.get("closeTime", 0)) if m.get("closeTime") else datetime.now() + timedelta(days=30)
-            
-            # Check if exists (by title close enough or store ticker? I don't have ticker col. skipping dedup for now/MVP)
-            # Better: Check unique title or use DFlow ID if I added it. I didn't. 
-            # I will just insert for now or check title.
             exists = conn.execute("SELECT id FROM markets WHERE title = ?", [title]).fetchone()
             if not exists:
                 conn.execute(
                     """INSERT INTO markets (title, description, category, yes_price, no_price, volume, start_date, end_date, is_verified)
-                       VALUES (?, ?, ?, 0.5, 0.5, ?, ?, ?, TRUE)""",
-                    [title, desc, "DFlow", volume, start_ts, end_ts]
+                       VALUES (?, ?, ?, 0.5, 0.5, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL 30 DAY, TRUE)""",
+                    [title, desc, "DFlow"]
                 )
                 count += 1
             

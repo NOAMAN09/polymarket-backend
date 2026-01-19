@@ -3,28 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Header
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel
 from typing import Optional, Annotated
-from jose import jwt, JWTError
-from app.core.config import settings
-from app.core.security import verify_password, get_password_hash, create_access_token, create_refresh_token
-from app.database import get_db
-from app.models.schemas import UserCreate, UserLogin, Token, RefreshTokenReq, ResponseSuccess, ResponseError, User, SignerCreate, SignupRequest
-from typing import Annotated, Optional
 import duckdb
-
-# Fix import based on file exploration:
-# It seems privy-client package installs as `privy`.
-# If `PrivyClient` is not in `privy/__init__.py`, checks needed.
-# Usually: from privy import Privy or similar. 
-# Step 130 showed `privy` dir. 135 showed `_client.py`. 
-# __init__.py usually exposes main class.
-# I will use a try-except import or just `privy` if safe.
-
-try:
-    from privy import Client as PrivyClient, AsyncClient as AsyncPrivyClient
-except ImportError:
-    # Fallback or check if it's named differently in the package
-    PrivyClient = None
-    AsyncPrivyClient = None
 
 from app.core.config import settings
 from app.core import security
@@ -34,25 +13,13 @@ from app.models.schemas import (
     User as UserSchema, SignerCreate, SignupRequest, Signer
 )
 
+from app.core.privy_auth import verify_privy_token
+
+# Removed incorrect privy package imports
+
+
 
 router = APIRouter()
-
-# Initialize Privy Clients
-if PrivyClient and settings.PRIVY_APP_ID:
-    privy = PrivyClient(
-        app_id=settings.PRIVY_APP_ID, 
-        app_secret=settings.PRIVY_APP_SECRET
-    )
-else:
-    privy = None
-
-if AsyncPrivyClient and settings.PRIVY_APP_ID:
-    privy_async = AsyncPrivyClient(
-        app_id=settings.PRIVY_APP_ID,
-        app_secret=settings.PRIVY_APP_SECRET
-    )
-else:
-    privy_async = None
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login")
 
@@ -70,13 +37,14 @@ async def get_current_user(
     # 1. Try verifying as Privy Token
     privy_user_id = None
     try:
-        if privy_async and settings.PRIVY_APP_ID:
-            # Verify with Privy
-            claims = await privy_async.users.verify_access_token(auth_token=auth_token)
-            privy_user_id = claims["user_id"]
+        # Verify with Privy using our custom module
+        claims = verify_privy_token(auth_token)
+        privy_user_id = claims.get("sub") 
+    except HTTPException:
+        # Re-raise if it's clearly a Privy token (optional, or just fall through to legacy)
+        # For now, we swallow and try legacy if it fails, unless we want strict separation
+        pass
     except Exception as e:
-        # If Privy fails, it might be our internal JWT (Legacy/Fallback)
-        # Verify internal JWT
         pass
     
     user_id = None
@@ -124,8 +92,8 @@ async def register_privy_user(
     auth_token = authorization.replace("Bearer ", "")
     
     try:
-        claims = await privy_async.users.verify_access_token(auth_token=auth_token)
-        privy_did = claims["user_id"]
+        claims = verify_privy_token(auth_token)
+        privy_did = claims["sub"]
     except Exception as e:
         raise HTTPException(status_code=401, detail=f"Invalid Privy Token: {str(e)}")
 
@@ -163,21 +131,10 @@ def signup(request: SignupRequest):
     privy_did = f"did:privy:{user_in.username}" # Fallback/Default
     solana_address = None
     
-    if privy:
-        try:
-            # Create a Solana wallet for the user
-            # Note: In a real app, you might map this to a specific user ID or create an embedded wallet.
-            # `wallets.create` creates a wallet. We can store its ID or address.
-            wallet = privy.wallets.create(chain_type="solana")
-            if wallet and wallet.address:
-                solana_address = wallet.address
-                # For this demo, we can treat the wallet ID as the DID or just store it.
-                # Let's append the wallet ID to the DID for traceability if needed, 
-                # or just keep the username DID and store the address in the wallet table.
-                print(f"Created Privy Wallet: {wallet.id} ({wallet.address})")
-        except Exception as e:
-            print(f"Privy Wallet Creation Failed: {e}")
-            # Non-blocking for now, but in production might want to fail signup.
+    # Privy wallet creation is now handled via explicit service calls or lazily.
+    # For signup, we just register the user.
+    # The dedicated Server Wallet will be created/assigned when they access the trading features.
+
 
     with get_db() as conn:
         # Check existing
@@ -186,7 +143,7 @@ def signup(request: SignupRequest):
             raise HTTPException(status_code=400, detail="Email or Username already registered")
         
         # 2. Create User in DB
-        hashed_pw = get_password_hash(user_in.password)
+        hashed_pw = security.get_password_hash(user_in.password)
         conn.execute(
             """INSERT INTO users (email, username, password_hash, privy_did) 
                VALUES (?, ?, ?, ?)""",
@@ -210,8 +167,8 @@ def signup(request: SignupRequest):
         conn.execute("INSERT INTO wallets (user_id, total_balance, available_balance) VALUES (?, 1000, 1000)", [user_id]) 
 
         # Generate Tokens
-        access_token = create_access_token(subject=user_id)
-        refresh_token = create_refresh_token(subject=user_id)
+        access_token = security.create_access_token(subject=user_id)
+        refresh_token = security.create_refresh_token(subject=user_id)
         
         # Store refresh token
         conn.execute("INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)", 
@@ -229,7 +186,7 @@ def signup(request: SignupRequest):
         })
 
 @router.post("/signers", response_model=ResponseSuccess)
-def add_signer(signer: SignerCreate, current_user: User = Depends(get_current_user)):
+def add_signer(signer: SignerCreate, current_user: UserSchema = Depends(get_current_user)):
     """Add a delegated signer (maintained/permissioned by frontend)."""
     with get_db() as conn:
         # Check duplicate
@@ -245,7 +202,7 @@ def add_signer(signer: SignerCreate, current_user: User = Depends(get_current_us
         return ResponseSuccess(data={"message": "Signer added"})
 
 @router.get("/signers", response_model=ResponseSuccess)
-def get_signers(current_user: User = Depends(get_current_user)):
+def get_signers(current_user: UserSchema = Depends(get_current_user)):
     with get_db() as conn:
         rows = conn.execute("SELECT id, public_key, type, permissions, status, created_at FROM signers WHERE user_id = ?", [current_user.id]).fetchall()
         columns = ['id', 'public_key', 'type', 'permissions', 'status', 'created_at']
@@ -261,11 +218,11 @@ def login(user_in: UserLogin):
         
         user_id, pw_hash, email, username, wallet_addr, did = user
         
-        if not verify_password(user_in.password, pw_hash):
+        if not security.verify_password(user_in.password, pw_hash):
              raise HTTPException(status_code=400, detail="Incorrect email or password")
              
-        access_token = create_access_token(subject=user_id)
-        refresh_token = create_refresh_token(subject=user_id)
+        access_token = security.create_access_token(subject=user_id)
+        refresh_token = security.create_refresh_token(subject=user_id)
         
         # Upsert refresh token
         conn.execute("INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)", 
@@ -278,5 +235,5 @@ def login(user_in: UserLogin):
         })
 
 @router.get("/me", response_model=ResponseSuccess)
-def read_users_me(current_user: User = Depends(get_current_user)):
+def read_users_me(current_user: UserSchema = Depends(get_current_user)):
     return ResponseSuccess(data={"user": current_user})

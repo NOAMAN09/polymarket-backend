@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     
     # DFlow
     DFLOW_API_KEY: str = ""
+    DFLOW_BASE_URL: str = "https://b.quote-api.dflow.net"
 
     class Config:
         env_file = ".env"
