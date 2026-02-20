@@ -1,5 +1,5 @@
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, field_validator
 from typing import Optional, List, Any, Dict
 from datetime import datetime
 
@@ -24,14 +24,16 @@ class User(UserBase):
     wallet_address: Optional[str] = None
     avatar: Optional[str] = None
     privy_did: Optional[str] = None
+    privy_wallet_id: Optional[str] = None
+    is_active: Optional[bool] = True
     created_at: datetime
-    
+
     class Config:
         from_attributes = True
 
 class SignerCreate(BaseModel):
     public_key: str
-    type: str = "SOLANA" # SOLANA, ETHEREUM
+    type: str = "SOLANA"
     permissions: Optional[str] = None
 
 class Signer(BaseModel):
@@ -80,8 +82,22 @@ class MarketStats(BaseModel):
 # Orders
 class OrderCreate(BaseModel):
     marketId: int
-    outcome: str # 'YES' or 'NO'
+    outcome: str
     amount: float
+
+    @field_validator("amount")
+    @classmethod
+    def amount_must_be_positive(cls, v):
+        if v <= 0:
+            raise ValueError("Amount must be positive")
+        return v
+
+    @field_validator("outcome")
+    @classmethod
+    def outcome_must_be_valid(cls, v):
+        if v.upper() not in ("YES", "NO"):
+            raise ValueError("Outcome must be YES or NO")
+        return v.upper()
 
 class OrderCashout(BaseModel):
     positionId: int
@@ -93,8 +109,8 @@ class Position(BaseModel):
     shares: float
     avg_price: float
     status: str
-    current_value: float # Calculated field
-    pnl: float # Calculated field
+    current_value: float
+    pnl: float
 
 # Wallet
 class WalletBalance(BaseModel):
@@ -104,7 +120,7 @@ class WalletBalance(BaseModel):
 
 class Transaction(BaseModel):
     id: int
-    type: str # DEPOSIT, WITHDRAWAL, BET, CASHOUT
+    type: str
     amount: float
     status: str
     market_id: Optional[int] = None
@@ -113,9 +129,23 @@ class Transaction(BaseModel):
 class Deposit(BaseModel):
     amount: float
 
+    @field_validator("amount")
+    @classmethod
+    def amount_must_be_positive(cls, v):
+        if v <= 0:
+            raise ValueError("Amount must be positive")
+        return v
+
 class Withdrawal(BaseModel):
     amount: float
     address: str
+
+    @field_validator("amount")
+    @classmethod
+    def amount_must_be_positive(cls, v):
+        if v <= 0:
+            raise ValueError("Amount must be positive")
+        return v
 
 # Comments
 class CommentCreate(BaseModel):
@@ -142,6 +172,25 @@ class Notification(BaseModel):
     read: bool
     data: Optional[Dict[str, Any]] = None
     created_at: datetime
+
+# Recommendations
+class SwipeEvent(BaseModel):
+    market_id: int
+    direction: str
+
+    @field_validator("direction")
+    @classmethod
+    def direction_must_be_valid(cls, v):
+        if v not in ("yes", "no", "skip"):
+            raise ValueError("Direction must be yes, no, or skip")
+        return v
+
+class SwipeBatchRequest(BaseModel):
+    events: List[SwipeEvent]
+
+class RecommendationResponse(BaseModel):
+    markets: List[Dict[str, Any]]
+    strategy: str
 
 # Responses
 class ResponseSuccess(BaseModel):
