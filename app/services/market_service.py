@@ -37,7 +37,14 @@ def create_market(
     with get_db() as conn:
         repo = MarketRepository(conn)
         market_id = repo.create(title, description, category, start_date, end_date, creator_id)
-        return {"id": market_id, "message": "Market created"}
+
+    if creator_id:
+        from app.services import activity_service
+        activity_service.log_activity(
+            creator_id, "market_created", "market", market_id,
+        )
+
+    return {"id": market_id, "message": "Market created"}
 
 
 async def sync_dflow() -> Dict[str, Any]:

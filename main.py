@@ -6,7 +6,7 @@ from app.core.config import settings
 from app.core.exceptions import AppException
 from app.database import init_db
 from app.routers import auth, markets, orders, wallet, comments, notifications
-from app.routers import recommendations
+from app.routers import recommendations, profiles, follows, feed, moderation
 
 app = FastAPI(title=settings.PROJECT_NAME)
 
@@ -40,6 +40,10 @@ app.include_router(wallet.router, prefix=f"{settings.API_V1_STR}/wallet", tags=[
 app.include_router(comments.router, prefix=f"{settings.API_V1_STR}/comments", tags=["comments"])
 app.include_router(notifications.router, prefix=f"{settings.API_V1_STR}/notifications", tags=["notifications"])
 app.include_router(recommendations.router, prefix=f"{settings.API_V1_STR}/recommendations", tags=["recommendations"])
+app.include_router(profiles.router, prefix=f"{settings.API_V1_STR}/profiles", tags=["profiles"])
+app.include_router(follows.router, prefix=f"{settings.API_V1_STR}/follows", tags=["follows"])
+app.include_router(feed.router, prefix=f"{settings.API_V1_STR}/feed", tags=["feed"])
+app.include_router(moderation.router, prefix=f"{settings.API_V1_STR}/moderation", tags=["moderation"])
 
 @app.get("/")
 def read_root():

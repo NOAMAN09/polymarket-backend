@@ -33,6 +33,12 @@ async def place_order(user_id: int, market_id: int, outcome: str, amount: float)
     except Exception as e:
         logger.warning(f"Order execution via DFlow/Privy failed (mock mode): {e}")
 
+    from app.services import activity_service
+    activity_service.log_activity(
+        user_id, "placed_order", "market", market_id,
+        {"outcome": outcome, "amount": amount},
+    )
+
     return {"message": "Order placed via Server Wallet", "shares": 0, "price": 0}
 
 

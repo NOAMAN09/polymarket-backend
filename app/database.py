@@ -241,6 +241,66 @@ def init_db():
         );
         """)
 
+        # 15. follows
+        conn.execute("""
+        CREATE SEQUENCE IF NOT EXISTS follow_id_seq;
+        CREATE TABLE IF NOT EXISTS follows (
+            id INTEGER PRIMARY KEY DEFAULT nextval('follow_id_seq'),
+            follower_id INTEGER NOT NULL,
+            following_id INTEGER NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (follower_id) REFERENCES users(id),
+            FOREIGN KEY (following_id) REFERENCES users(id)
+        );
+        """)
+
+        # 16. activities
+        conn.execute("""
+        CREATE SEQUENCE IF NOT EXISTS activity_id_seq;
+        CREATE TABLE IF NOT EXISTS activities (
+            id INTEGER PRIMARY KEY DEFAULT nextval('activity_id_seq'),
+            user_id INTEGER NOT NULL,
+            activity_type VARCHAR NOT NULL,
+            entity_type VARCHAR,
+            entity_id INTEGER,
+            metadata JSON,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+        );
+        """)
+
+        # 17. user_blocks
+        conn.execute("""
+        CREATE SEQUENCE IF NOT EXISTS block_id_seq;
+        CREATE TABLE IF NOT EXISTS user_blocks (
+            id INTEGER PRIMARY KEY DEFAULT nextval('block_id_seq'),
+            blocker_id INTEGER NOT NULL,
+            blocked_id INTEGER NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (blocker_id) REFERENCES users(id),
+            FOREIGN KEY (blocked_id) REFERENCES users(id)
+        );
+        """)
+
+        # 18. reports
+        conn.execute("""
+        CREATE SEQUENCE IF NOT EXISTS report_id_seq;
+        CREATE TABLE IF NOT EXISTS reports (
+            id INTEGER PRIMARY KEY DEFAULT nextval('report_id_seq'),
+            reporter_id INTEGER NOT NULL,
+            reported_user_id INTEGER,
+            content_type VARCHAR NOT NULL,
+            content_id INTEGER NOT NULL,
+            reason VARCHAR NOT NULL,
+            description TEXT,
+            status VARCHAR DEFAULT 'pending',
+            resolved_by INTEGER,
+            resolved_at TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (reporter_id) REFERENCES users(id)
+        );
+        """)
+
         # Migrate existing tables if needed
         try:
             conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE")
@@ -250,5 +310,17 @@ def init_db():
             conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS privy_wallet_id VARCHAR")
         except Exception:
             pass
+
+        # Profile columns on users table
+        for col_sql in [
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name VARCHAR",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image_url VARCHAR",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_visibility VARCHAR DEFAULT 'public'",
+        ]:
+            try:
+                conn.execute(col_sql)
+            except Exception:
+                pass
 
     logger.info("Database initialized successfully.")

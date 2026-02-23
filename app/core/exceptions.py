@@ -21,6 +21,10 @@ class DuplicateError(AppException):
     def __init__(self, message: str = "Resource already exists"):
         super().__init__(message, status_code=400)
 
+class ForbiddenError(AppException):
+    def __init__(self, message: str = "Forbidden"):
+        super().__init__(message, status_code=403)
+
 class ValidationError(AppException):
     def __init__(self, message: str = "Validation error"):
         super().__init__(message, status_code=422)
