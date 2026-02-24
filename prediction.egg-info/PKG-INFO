@@ -1,0 +1,19 @@
+Metadata-Version: 2.4
+Name: prediction
+Version: 0.1.0
+Summary: Add your description here
+Requires-Python: >=3.12
+Description-Content-Type: text/markdown
+Requires-Dist: cryptography>=46.0.3
+Requires-Dist: duckdb>=1.4.3
+Requires-Dist: email-validator>=2.3.0
+Requires-Dist: fastapi>=0.128.0
+Requires-Dist: httpx>=0.28.1
+Requires-Dist: numba>=0.63.1
+Requires-Dist: passlib[bcrypt]>=1.7.4
+Requires-Dist: privy-client>=0.5.0
+Requires-Dist: pydantic-settings>=2.12.0
+Requires-Dist: pyjwt[crypto]>=2.10.1
+Requires-Dist: python-jose[cryptography]>=3.5.0
+Requires-Dist: python-multipart>=0.0.21
+Requires-Dist: uvicorn>=0.40.0
