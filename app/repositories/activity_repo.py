@@ -28,6 +28,21 @@ class ActivityRepository(BaseRepository):
         ).fetchone()
         return row[0]
 
+    def get_market_activities(
+        self, market_id: int, limit: int = 20
+    ) -> List[Dict[str, Any]]:
+        cols = ACTIVITY_COLUMNS + ["username"]
+        rows = self.conn.execute(
+            """SELECT a.id, a.user_id, a.activity_type, a.entity_type, a.entity_id,
+                      a.metadata, a.created_at, u.username
+               FROM activities a
+               JOIN users u ON a.user_id = u.id
+               WHERE a.entity_type = 'market' AND a.entity_id = ?
+               ORDER BY a.id DESC LIMIT ?""",
+            [market_id, limit],
+        ).fetchall()
+        return self._rows_to_dicts(cols, rows)
+
     def get_user_activities(
         self, user_id: int, cursor: Optional[int] = None, limit: int = 20
     ) -> List[Dict[str, Any]]:

@@ -131,6 +131,63 @@ def login(email: str, password: str) -> Dict[str, Any]:
         }
 
 
+def refresh_token(token: str) -> Dict[str, Any]:
+    """Verify refresh JWT, rotate tokens, return new pair."""
+    try:
+        payload = security.verify_token(token)
+    except Exception:
+        raise AuthenticationError("Invalid refresh token")
+
+    if payload.get("type") != "refresh":
+        raise AuthenticationError("Invalid token type")
+
+    user_id = payload.get("sub")
+    if user_id is None:
+        raise AuthenticationError("Invalid refresh token")
+
+    with get_db() as conn:
+        # Verify token exists in DB
+        row = conn.execute(
+            "SELECT id FROM refresh_tokens WHERE token_hash = ? AND user_id = ?",
+            [token, int(user_id)],
+        ).fetchone()
+        if not row:
+            raise AuthenticationError("Refresh token not found")
+
+        # Delete old token
+        conn.execute("DELETE FROM refresh_tokens WHERE token_hash = ?", [token])
+
+        # Issue new pair
+        new_access = security.create_access_token(subject=user_id)
+        new_refresh = security.create_refresh_token(subject=user_id)
+
+        expires_at = datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+        conn.execute(
+            "INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)",
+            [int(user_id), new_refresh, expires_at.isoformat()],
+        )
+
+        user_repo = UserRepository(conn)
+        user = user_repo.find_by_id(int(user_id))
+
+    return {
+        "token": new_access,
+        "refresh_token": new_refresh,
+        "user": {
+            "id": user["id"],
+            "email": user["email"],
+            "username": user["username"],
+            "wallet_address": user.get("wallet_address"),
+        },
+    }
+
+
+def logout(token: str) -> None:
+    """Delete the refresh token from DB."""
+    with get_db() as conn:
+        conn.execute("DELETE FROM refresh_tokens WHERE token_hash = ?", [token])
+
+
 def register_privy_user(auth_token: str, username: str, email: Optional[str]) -> Dict[str, Any]:
     try:
         claims = verify_privy_token(auth_token)

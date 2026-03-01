@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     DFLOW_API_KEY: str = ""
     DFLOW_BASE_URL: str = "https://b.quote-api.dflow.net"
 
+    # Server
+    PORT: int = 3000
+
     # App defaults
     INITIAL_WALLET_BALANCE: float = 1000.0
     DEFAULT_MARKET_PRICE: float = 0.5

@@ -27,3 +27,16 @@ class NotificationRepository(BaseRepository):
             "UPDATE notifications SET is_read = TRUE WHERE user_id = ?",
             [user_id],
         )
+
+    def delete(self, notification_id: int, user_id: int) -> None:
+        self.conn.execute(
+            "DELETE FROM notifications WHERE id = ? AND user_id = ?",
+            [notification_id, user_id],
+        )
+
+    def get_unread_count(self, user_id: int) -> int:
+        row = self.conn.execute(
+            "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = FALSE",
+            [user_id],
+        ).fetchone()
+        return row[0]

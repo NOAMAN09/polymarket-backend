@@ -7,17 +7,18 @@ from typing import Optional
 from app.core.config import settings
 from app.models.schemas import (
     UserLogin, ResponseSuccess, SignerCreate, SignupRequest,
+    RefreshTokenReq,
     User as UserSchema,
 )
 from app.services import auth_service
 
 router = APIRouter()
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login", auto_error=False)
 
 async def get_current_user(
     authorization: Optional[str] = Header(None),
-    token: str = Depends(oauth2_scheme),
+    token: Optional[str] = Depends(oauth2_scheme),
 ) -> UserSchema:
     auth_token = authorization.replace("Bearer ", "") if authorization else token
     if not auth_token:
@@ -26,6 +27,20 @@ async def get_current_user(
 
     user_dict = auth_service.get_current_user_from_token(auth_token)
     return UserSchema(**user_dict)
+
+
+async def optional_current_user(
+    authorization: Optional[str] = Header(None),
+    token: Optional[str] = Depends(oauth2_scheme),
+) -> Optional[UserSchema]:
+    auth_token = authorization.replace("Bearer ", "") if authorization else token
+    if not auth_token:
+        return None
+    try:
+        user_dict = auth_service.get_current_user_from_token(auth_token)
+        return UserSchema(**user_dict)
+    except Exception:
+        return None
 
 
 class PrivyRegisterRequest(BaseModel):
@@ -68,4 +83,14 @@ def login(user_in: UserLogin):
 
 @router.get("/me", response_model=ResponseSuccess)
 def read_users_me(current_user: UserSchema = Depends(get_current_user)):
-    return ResponseSuccess(data={"user": current_user})
+    return ResponseSuccess(data=current_user.model_dump())
+
+@router.post("/refresh", response_model=ResponseSuccess)
+def refresh_token(body: RefreshTokenReq):
+    data = auth_service.refresh_token(body.refreshToken)
+    return ResponseSuccess(data=data)
+
+@router.post("/logout", response_model=ResponseSuccess)
+def logout(body: RefreshTokenReq):
+    auth_service.logout(body.refreshToken)
+    return ResponseSuccess(data={"message": "Logged out"})

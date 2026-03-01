@@ -1,14 +1,53 @@
 
+import json
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
 from app.core.config import settings
 from app.core.exceptions import AppException
 from app.database import init_db
 from app.routers import auth, markets, orders, wallet, comments, notifications
 from app.routers import recommendations, profiles, follows, feed, moderation
 
+
+def snake_to_camel(s: str) -> str:
+    components = s.split('_')
+    return components[0] + ''.join(x.title() for x in components[1:])
+
+
+def convert_keys(obj):
+    if isinstance(obj, dict):
+        return {snake_to_camel(k): convert_keys(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [convert_keys(i) for i in obj]
+    return obj
+
+
+class CamelCaseMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        if response.headers.get("content-type", "").startswith("application/json"):
+            body = b""
+            async for chunk in response.body_iterator:
+                if isinstance(chunk, str):
+                    body += chunk.encode("utf-8")
+                else:
+                    body += chunk
+            data = json.loads(body)
+            converted = convert_keys(data)
+            return JSONResponse(
+                content=converted,
+                status_code=response.status_code,
+                headers=dict(response.headers),
+            )
+        return response
+
+
 app = FastAPI(title=settings.PROJECT_NAME)
+
+# CamelCase middleware (must be added before CORS so it wraps responses)
+app.add_middleware(CamelCaseMiddleware)
 
 # CORS
 app.add_middleware(
@@ -51,4 +90,4 @@ def read_root():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=9455)
+    uvicorn.run(app, host="0.0.0.0", port=settings.PORT)
