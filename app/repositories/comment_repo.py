@@ -1,4 +1,4 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from .base import BaseRepository
 
 
@@ -6,12 +6,30 @@ class CommentRepository(BaseRepository):
     def __init__(self, conn):
         self.conn = conn
 
-    def create(self, market_id: int, user_id: int, message: str, parent_id=None) -> None:
-        self.conn.execute(
+    def create(self, market_id: int, user_id: int, message: str, parent_id=None) -> int:
+        row = self.conn.execute(
             """INSERT INTO comments (market_id, user_id, message, parent_id)
-               VALUES (?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?) RETURNING id""",
             [market_id, user_id, message, parent_id],
-        )
+        ).fetchone()
+        return row[0]
+
+    def get_by_id(self, comment_id: int) -> Optional[Dict[str, Any]]:
+        row = self.conn.execute(
+            """SELECT c.id, c.market_id, c.user_id, u.username, c.message,
+                      c.likes_count, c.created_at
+               FROM comments c
+               JOIN users u ON c.user_id = u.id
+               WHERE c.id = ?""",
+            [comment_id],
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "id": row[0], "market_id": row[1], "user_id": row[2],
+            "username": row[3], "message": row[4], "likes_count": row[5],
+            "created_at": row[6], "replies": [],
+        }
 
     def get_by_market(self, market_id: int) -> List[Dict[str, Any]]:
         rows = self.conn.execute(

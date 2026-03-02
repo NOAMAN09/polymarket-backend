@@ -84,6 +84,7 @@ class OrderCreate(BaseModel):
     marketId: int
     outcome: str
     amount: float
+    price: Optional[float] = None
 
     @field_validator("amount")
     @classmethod
